@@ -1,0 +1,21 @@
+[package]
+name = "lichen-core"
+description = "ML-KEM-512 key establishment and AES-256-GCM container format, no_std"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ml-kem = { workspace = true, features = ["zeroize"] }
+aes-gcm.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+zeroize = { workspace = true, features = ["derive"] }
+rand_core.workspace = true
+
+[features]
+default = []
