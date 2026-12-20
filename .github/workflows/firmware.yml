@@ -81,3 +81,15 @@ jobs:
           name: lichen-firmware-${{ matrix.chip }}
           path: firmware/lichen-firmware/target/${{ matrix.target }}/release/lichen-firmware
           if-no-files-found: error
+
+      # The provisioned path takes its key from the environment at compile time,
+      # so nothing above ever exercises it and it could rot unnoticed. This
+      # proves it still builds. The key is a throwaway published in this file,
+      # it is deliberately worthless, and it goes to a target directory of its
+      # own so it cannot reach the artifact uploaded above.
+      - if: matrix.chip == 'esp32s3'
+        name: Provisioned build compiles
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target-provisioned
+          LICHEN_PSK: 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+        run: cargo build --release --features provisioned
