@@ -46,14 +46,15 @@ jobs:
 
       - name: Install the Espressif toolchain
         uses: esp-rs/xtensa-toolchain@v1.5
+        # espup asks the GitHub API which Xtensa Rust release is current, and
+        # five parallel jobs exhaust the unauthenticated limit. espup reads the
+        # token from the environment; the action has no input for it.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           default: true
           buildtargets: esp32s2,esp32s3
           ldproxy: false
-          # espup asks the GitHub API which Xtensa Rust release is current.
-          # Five parallel jobs exhaust the unauthenticated rate limit, so the
-          # run's own token is passed to raise it.
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: Swatinem/rust-cache@v2
         with:
