@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lichen-core"]
+members = ["crates/lichen-core", "crates/lichen-cli"]
 exclude = ["firmware"]
 
 [workspace.package]
@@ -12,13 +12,15 @@ repository = "https://github.com/DebanganMALI/Lichen"
 authors = ["Debangan Mali"]
 
 [workspace.dependencies]
-ml-kem = { version = "0.3", default-features = false }
+ml-kem = { version = "0.3.4", default-features = false }
 aes-gcm = { version = "0.10", default-features = false, features = ["aes"] }
 hkdf = { version = "0.12", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 subtle = { version = "2.6", default-features = false }
 zeroize = { version = "1.8", default-features = false }
 rand_core = { version = "0.10", default-features = false }
+getrandom = "0.3"
+lichen-core = { path = "crates/lichen-core" }
 
 [profile.release]
 opt-level = 3
