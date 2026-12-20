@@ -26,8 +26,24 @@ same source compiles for a laptop and for a chip with 512 KB of RAM.
 A lichen is two organisms that survive as one what neither survives alone, in
 places that kill almost everything else. The name is the design brief.
 
-> **Status: research project, pre-release.** Unaudited, unauthenticated, and not
-> fit to protect anything real. [SECURITY.md](SECURITY.md) says exactly why.
+> **Status: research project, pre-release.** Unaudited, never yet run on real
+> hardware, and not fit to protect anything real.
+> [SECURITY.md](SECURITY.md) says exactly why.
+
+**Contents**
+
+[What it does](#what-it-does) &middot;
+[How it works](#how-it-works) &middot;
+[The construction, formally](#the-construction-formally) &middot;
+[Container format](#container-format) &middot;
+[Architecture](#architecture) &middot;
+[Build from source](#build-from-source) &middot;
+[Try it on your computer](#try-it-on-your-computer) &middot;
+[Run it on a board](#run-it-on-a-board) &middot;
+[Hardware](#hardware) &middot;
+[Where this is going](#where-this-is-going) &middot;
+[Testing and quality](#testing-and-quality) &middot;
+[Security](#security)
 
 ## What it does
 
@@ -89,6 +105,168 @@ fault` demonstrates the whole cascade.
 the short final fragment arrived first, every offset was wrong and the
 reassembled buffer was silently garbage. Carrying the offset explicitly costs two
 bytes and makes out-of-order delivery correct by construction.
+
+## The construction, formally
+
+### Parameters
+
+Lichen uses ML-KEM-512 exactly as [FIPS 203][fips203] specifies it. All
+arithmetic is in the quotient ring
+
+$$R_q = \mathbb{Z}_q[X]/(X^n + 1), \qquad n = 256, \qquad q = 3329 = 2^8 \cdot 13 + 1$$
+
+with module rank $k = 2$, so keys and ciphertexts are vectors in $R_q^2$.
+
+| Parameter | Value | Meaning |
+| --- | --- | --- |
+| $n$ | 256 | polynomial degree |
+| $q$ | 3329 | modulus, prime |
+| $k$ | 2 | module rank |
+| $\eta_1$ | 3 | noise parameter, secret and error |
+| $\eta_2$ | 2 | noise parameter, encryption |
+| $d_u$ | 10 | compression bits, $\mathbf{u}$ |
+| $d_v$ | 4 | compression bits, $v$ |
+
+FIPS 203 Table 2. The required RBG strength is 128 bits, which is why the
+firmware refuses to start without a hardware entropy source.
+
+Sizes follow from those parameters, and the arithmetic is worth seeing because
+it explains why the radio, not the processor, is the binding constraint:
+
+$$|ek| = 384k + 32 = 800, \qquad |dk| = 768k + 96 = 1632$$
+
+$$|c| = 32\,(d_u k + d_v) = 32 \cdot 24 = 768, \qquad |K| = 32 \text{ bytes}$$
+
+The decapsulation failure rate for ML-KEM-512 is $\delta \approx 2^{-138.8}$
+(FIPS 203, Table 1), small enough that a failure will not be observed.
+
+### Hardness assumption
+
+Security rests on Module Learning With Errors. Given
+
+$$\mathbf{A} \overset{\$}{\leftarrow} R_q^{k \times k}, \qquad
+\mathbf{b} = \mathbf{A}\mathbf{s} + \mathbf{e}, \qquad
+\mathbf{s}, \mathbf{e} \leftarrow \beta_{\eta}^k$$
+
+where $\beta_\eta$ is a centred binomial distribution, distinguishing
+$(\mathbf{A}, \mathbf{b})$ from uniform is assumed hard for classical and
+quantum adversaries alike. No known quantum algorithm gives more than a
+polynomial advantage against lattice problems, which is the whole reason for
+the migration: Shor's algorithm breaks RSA and elliptic curves outright and
+does not apply here.
+
+ML-KEM-512 is claimed in FIPS 203 Section 8 to meet NIST security category 1.
+
+### The three algorithms
+
+$$\mathrm{KeyGen}() \to (ek, dk)$$
+
+$$\mathrm{Encaps}(ek) \to (K, c), \qquad K \in \{0,1\}^{256}$$
+
+$$\mathrm{Decaps}(dk, c) \to K'$$
+
+Correctness is probabilistic rather than absolute:
+
+$$\Pr\big[\,\mathrm{Decaps}(dk, c) \neq K \;\big|\; (K, c) \leftarrow \mathrm{Encaps}(ek)\,\big] \le \delta$$
+
+### Implicit rejection
+
+Decapsulation has no failure mode. On a ciphertext that fails re-encryption,
+FIPS 203 Algorithm 18 returns
+
+$$K' = J(z \,\|\, c), \qquad J(s) = \mathrm{SHAKE256}(s, 256)$$
+
+where $z$ is a rejection seed stored inside $dk$. The caller receives a
+well-formed but different key and no indication that anything went wrong.
+This is deliberate: an error return would be a decryption-failure oracle, and
+oracles of that kind have broken lattice schemes before.
+
+### Key derivation
+
+This part is Lichen's own. Let $\mathit{psk} \in \{0,1\}^{256}$ be the
+pre-shared identity key. The transcript binds the handshake:
+
+$$\tau = \mathrm{SHA\text{-}256}\big(\texttt{"LCN1"} \,\|\, v \,\|\, ek \,\|\, c\big), \qquad v = 1$$
+
+The file key comes from HKDF-SHA256 with the PSK as salt and the ML-KEM shared
+secret as input key material:
+
+$$\mathit{PRK} = \mathrm{HMAC}_{\mathit{psk}}(K)$$
+
+$$K_{\text{file}} = \mathrm{HMAC}_{\mathit{PRK}}\big(\text{label} \,\|\, \tau \,\|\, \texttt{0x01}\big)$$
+
+with $\text{label} = \texttt{"lichen/v1 aes-256-gcm file key"}$. One HMAC block
+suffices because the output length equals the hash length.
+
+### Why this is a combiner
+
+The composition is the point. Write $\mathcal{A}$ for an adversary seeking
+$K_{\text{file}}$. Because HKDF-Extract is a PRF keyed by the salt,
+
+$$\mathcal{A} \text{ succeeds} \implies \mathcal{A} \text{ recovers } K \ \textbf{and} \ \mathcal{A} \text{ recovers } \mathit{psk}$$
+
+Breaking MLWE yields $K$ and leaves $\mathit{psk}$ unknown; stealing the PSK
+yields $\mathit{psk}$ and leaves $K$ unknown. This is structurally the same
+property [RFC 10024][rfc10024] gives TLS 1.3 by pairing ML-KEM with X25519,
+with a symmetric secret in place of the elliptic curve. The difference, stated
+in full in [SECURITY.md](SECURITY.md), is forward secrecy: X25519 is ephemeral
+and a pre-shared key is not.
+
+### Nonces
+
+$$N = \mathit{dir} \,\|\, \mathit{prefix} \,\|\, \mathit{ctr}, \qquad
+|N| = 1 + 3 + 8 = 12 \text{ bytes}$$
+
+with $\mathit{dir} \in \{0, 1\}$ fixed per direction and $\mathit{ctr}$ a
+64-bit big-endian counter that never wraps. The map
+$(\mathit{dir}, \mathit{ctr}) \mapsto N$ is injective for a fixed prefix, so
+no nonce repeats under one key. This matters more than it looks: a repeated
+GCM nonce yields the GHASH subkey and with it arbitrary forgery.
+
+### The container
+
+$$(C, T) = \mathrm{GCM}\text{-}\mathrm{Enc}\big(K_{\text{file}},\, N,\, A,\, P\big)$$
+
+with the header as associated data $A$, so the nonce and declared length are
+covered by the tag. Size is affine in the payload:
+
+$$|\text{container}| = \underbrace{21}_{\text{header}} + |P| + \underbrace{16}_{\text{tag}} = |P| + 37$$
+
+### Fragmentation
+
+For MTU $M$ and an 8-byte fragment header, a message of $L$ bytes needs
+
+$$F(L, M) = \left\lceil \frac{L}{M - 8} \right\rceil$$
+
+With a 256-fragment reassembly window at $M = 250$:
+
+$$L_{\max} = 242 \cdot 256 = 61\,952 \text{ bytes}, \qquad |P|_{\max} = 61\,952 - 37 = 61\,915 \text{ bytes}$$
+
+The ceiling comes from the window, not from memory and not from the
+cryptography.
+
+### Timing analysis
+
+`lichen-ct` follows the dudect method: time an operation over two input
+classes and apply Welch's $t$-test to the distributions,
+
+$$t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{\dfrac{s_1^2}{n_1} + \dfrac{s_2^2}{n_2}}}$$
+
+Interpretation is deliberately conservative. $|t| < 5$ over a long run means no
+leakage was detected; $|t| > 10$ means leakage is present. Absence of evidence
+is not proof, so the reported claim is "no secret-dependent timing detected at
+$n$ samples", never "constant time". The $(5/\tau)^2$ column estimates the
+samples still required.
+
+### Quantum security margin
+
+Grover's algorithm gives a quadratic speedup against symmetric search, so
+AES-256 retains roughly $2^{128}$ security against a quantum adversary. The
+asymmetric half is category 1. The symmetric layer is therefore not the weakest
+link, which is why ML-KEM-512 rather than 768 is a defensible choice here.
+
+[fips203]: https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf
+[rfc10024]: https://datatracker.ietf.org/doc/rfc10024/
 
 ## Container format
 
