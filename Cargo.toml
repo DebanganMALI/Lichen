@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lichen-core", "crates/lichen-cli"]
+members = ["crates/lichen-core", "crates/lichen-cli", "crates/lichen-ct"]
 exclude = ["firmware"]
 
 [workspace.package]

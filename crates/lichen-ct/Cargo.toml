@@ -1,0 +1,18 @@
+[package]
+name = "lichen-ct"
+description = "Constant-time leakage tests for Lichen, using the dudect method"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "lichen-ct"
+path = "src/main.rs"
+
+[dependencies]
+lichen-core.workspace = true
+dudect-bencher = "0.7"
+rand_core.workspace = true
