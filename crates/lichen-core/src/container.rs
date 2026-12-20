@@ -81,6 +81,11 @@ pub fn open(key: &SessionKey, container: &[u8], out: &mut [u8]) -> Result<usize>
             .expect("slice is 4 bytes"),
     ) as usize;
 
+    // Bound `declared` before it is added to, so container_len cannot wrap on a
+    // 32-bit target such as the ESP32.
+    if declared > container.len() {
+        return Err(Error::MalformedContainer);
+    }
     if container.len() != container_len(declared) {
         return Err(Error::MalformedContainer);
     }

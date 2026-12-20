@@ -1,14 +1,20 @@
 //! Fragmentation for datagram links that cannot carry a whole handshake message.
 //!
-//! Sized for ESP-NOW v1 (250-byte payload) because the Rust `esp-wifi` binding is
-//! not confirmed to expose v2's 1470 bytes. If it does, raise the MTU and every
-//! message simply becomes a single fragment.
+//! Sized for ESP-NOW v1's 250-byte payload. v2 raises that to 1470, which the
+//! MTU argument accepts, but see the size limit below.
 //!
 //! Header: msg_id(2) | index(2) | total(2) | offset(2), all little-endian.
 //!
 //! The offset is carried explicitly rather than computed from the index, so a
 //! receiver never has to infer the fragment size. Inferring it breaks when the
 //! short final fragment is the first one to arrive.
+//!
+//! Two limits bound a message, and which one binds depends on the MTU. The
+//! reassembly window is 256 fragments. The offset field is 16 bits, so the last
+//! fragment must start below 65536. At a 250-byte MTU the window binds first, at
+//! 61_915 payload bytes; at 1470 the offset binds first, at 65_753. Widening the
+//! offset to 32 bits is the change that would lift the second, at the cost of two
+//! bytes on every fragment and a version bump.
 
 use crate::{Error, Result};
 
@@ -33,7 +39,12 @@ impl<'a> Fragmenter<'a> {
         let capacity = mtu - FRAG_HEADER_LEN;
         let total = data.len().div_ceil(capacity).max(1);
         if total > MAX_FRAGMENTS {
-            return Err(Error::BufferTooSmall);
+            return Err(Error::MessageTooLong);
+        }
+        // The offset field is 16 bits, so the last fragment's start must fit in one.
+        // At a 1470-byte MTU that binds well before MAX_FRAGMENTS does.
+        if (total - 1) * capacity > u16::MAX as usize {
+            return Err(Error::MessageTooLong);
         }
         Ok(Fragmenter {
             data,
@@ -80,6 +91,7 @@ pub struct Reassembler<const MAX: usize> {
     msg_id: Option<u16>,
     total: u16,
     count: u16,
+    covered: usize,
     len: usize,
 }
 
@@ -91,15 +103,20 @@ impl<const MAX: usize> Reassembler<MAX> {
             msg_id: None,
             total: 0,
             count: 0,
+            covered: 0,
             len: 0,
         }
     }
 
     pub fn reset(&mut self) {
+        // Clear the bytes the last message left, so a hole in the next one cannot
+        // expose them.
+        self.buf[..self.len].fill(0);
         self.seen = [0u64; MAX_FRAGMENTS / 64];
         self.msg_id = None;
         self.total = 0;
         self.count = 0;
+        self.covered = 0;
         self.len = 0;
     }
 
@@ -148,11 +165,17 @@ impl<const MAX: usize> Reassembler<MAX> {
 
         if !self.mark(index) {
             self.count += 1;
+            self.covered += body.len();
         }
         self.buf[offset..end].copy_from_slice(body);
         self.len = self.len.max(end);
 
         if self.count == self.total {
+            // Every index arrived, but the offsets are the sender's to choose. Only
+            // an exact tiling can have covered the span, so anything else is a lie.
+            if self.covered != self.len {
+                return Err(Error::MalformedContainer);
+            }
             Ok(Some(&self.buf[..self.len]))
         } else {
             Ok(None)
@@ -304,5 +327,85 @@ mod tests {
     #[test]
     fn rejects_an_mtu_that_cannot_hold_a_header() {
         assert!(Fragmenter::new(b"x", 0, FRAG_HEADER_LEN).is_err());
+    }
+
+    #[test]
+    fn refuses_a_message_whose_offsets_would_not_fit_in_the_header() {
+        // At a 1470-byte MTU the 16-bit offset binds long before the
+        // 256-fragment window does. Truncating it silently corrupted the
+        // reassembled message, so this is refused outright.
+        const MTU: usize = 1470;
+        let capacity = MTU - FRAG_HEADER_LEN;
+
+        let ok = vec![0u8; capacity * 45];
+        assert!(Fragmenter::new(&ok, 1, MTU).is_ok());
+
+        let too_long = vec![0u8; capacity * 46];
+        assert_eq!(
+            Fragmenter::new(&too_long, 1, MTU).err(),
+            Some(Error::MessageTooLong)
+        );
+    }
+
+    #[test]
+    fn every_offset_round_trips_at_the_largest_accepted_size() {
+        const MTU: usize = 1470;
+        let capacity = MTU - FRAG_HEADER_LEN;
+        let data: Vec<u8> = (0..capacity * 45).map(|i| (i % 251) as u8).collect();
+
+        let frags = split(&data, 1, MTU);
+        let mut r = Reassembler::<70000>::new();
+        let mut done = None;
+        for f in frags.iter().rev() {
+            if let Some(m) = r.push(f).unwrap() {
+                done = Some(m.to_vec());
+            }
+        }
+        assert_eq!(done.as_deref(), Some(data.as_slice()));
+    }
+
+    #[test]
+    fn a_message_full_of_holes_is_not_reported_as_complete() {
+        // Indices are the sender's to number and offsets are the sender's to
+        // choose, so counting indices is not evidence that the span was covered.
+        let mut r = Reassembler::<2048>::new();
+
+        for f in split(&[0xAAu8; 800], 1, ESP_NOW_V1_MTU) {
+            let _ = r.push(&f).unwrap();
+        }
+
+        let mut last = Ok(None);
+        for (i, off) in [0u16, 1, 2, 799].iter().copied().enumerate() {
+            let mut frag = [0u8; FRAG_HEADER_LEN + 1];
+            frag[0..2].copy_from_slice(&2u16.to_le_bytes());
+            frag[2..4].copy_from_slice(&(i as u16).to_le_bytes());
+            frag[4..6].copy_from_slice(&4u16.to_le_bytes());
+            frag[6..8].copy_from_slice(&off.to_le_bytes());
+            frag[FRAG_HEADER_LEN] = 0xBB;
+            last = r.push(&frag);
+        }
+        assert_eq!(last, Err(Error::MalformedContainer));
+    }
+
+    #[test]
+    fn a_new_message_does_not_inherit_the_previous_one() {
+        let mut r = Reassembler::<2048>::new();
+        for f in split(&[0xAAu8; 800], 1, ESP_NOW_V1_MTU) {
+            let _ = r.push(&f).unwrap();
+        }
+
+        let second = [0x22u8; 100];
+        let mut done = None;
+        for f in split(&second, 2, ESP_NOW_V1_MTU) {
+            if let Some(m) = r.push(&f).unwrap() {
+                done = Some(m.to_vec());
+            }
+        }
+        let msg = done.expect("second message completes");
+        assert_eq!(msg.as_slice(), second.as_slice());
+        assert!(
+            !msg.contains(&0xAA),
+            "bytes from the first message survived"
+        );
     }
 }

@@ -33,11 +33,8 @@ impl Psk {
         &self.0
     }
 
-    /// The raw key bytes.
-    ///
-    /// Named to be conspicuous. Provisioning has to print a key once; nothing
-    /// else has any business calling this, and a grep for `expose` should
-    /// return a very short list.
+    /// The raw key bytes. Named to be conspicuous: provisioning is the only
+    /// caller that should ever need this.
     pub fn expose(&self) -> &[u8; PSK_LEN] {
         &self.0
     }
@@ -49,15 +46,8 @@ impl Psk {
 
 /// Parse 64 hex characters into a key, at compile time.
 ///
-/// For firmware that takes its key from the build environment:
-///
-/// ```ignore
-/// const KEY: [u8; PSK_LEN] = psk_from_hex(env!("LICHEN_PSK"));
-/// ```
-///
-/// Panics during compilation on anything that is not exactly 64 hex digits,
-/// which is the point: a malformed key must stop the build, not produce a
-/// board that runs and cannot talk to its pair.
+/// Panics during compilation on bad input, so a malformed `LICHEN_PSK` stops
+/// the build rather than producing a board that cannot talk to its pair.
 pub const fn psk_from_hex(s: &str) -> [u8; PSK_LEN] {
     let b = s.as_bytes();
     assert!(
