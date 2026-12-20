@@ -110,6 +110,30 @@ Instead every chip builds on the `esp` toolchain with `build-std`, which
 compiles `core` from source for any target and so needs no precompiled standard
 library. One install, one set of instructions, five chips.
 
+## Not TLS, and not DTLS
+
+The obvious question for a post-quantum transport is why it does not simply use
+TLS 1.3 with the hybrid groups of RFC 10024, which is where the rest of the
+world is going.
+
+TLS requires a reliable ordered byte stream: TCP, therefore IP, therefore Wi-Fi
+association, DHCP and a router. ESP-NOW is connectionless frames with a 250- or
+1470-byte payload and no IP layer at all, and avoiding that infrastructure is
+the premise of the project rather than an incidental choice. DTLS relaxes the
+ordering requirement but still needs UDP over IP, so it does not help. A TLS
+stack is also a poor fit for the memory budget once ML-KEM and a radio are
+already resident.
+
+The correct place for post-quantum TLS in this architecture is a gateway: the
+constrained nodes speak Lichen over ESP-NOW, and a gateway that does have IP
+speaks PQ TLS onward. That is stage 4 in the README roadmap, and it is how real
+deployments are shaped.
+
+The comparison is still useful, and [SECURITY.md](../SECURITY.md) now carries
+it: what the hybrid combiner buys, why Lichen's PSK plays the same structural
+role as X25519 in that combiner, and where the analogy breaks, which is forward
+secrecy.
+
 ## The CI failure that was not what it looked like
 
 Worth recording in full, because the first two diagnoses were wrong.

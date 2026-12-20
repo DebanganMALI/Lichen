@@ -126,10 +126,19 @@ crates/lichen-core    no_std. The protocol. Shared by host and firmware.
   wire.rs             fragmentation and reassembly
   session.rs          the two roles as state machines
 
-crates/lichen-cli     std. Host harness: demo, fault, fragment.
+crates/lichen-cli     std. Host harness: demo, fault, fragment, provision.
 crates/lichen-ct      std. Timing leakage tests, dudect method.
-tools/                regenerates the NIST vectors from source.
+firmware/             the chip. Outside the workspace, Espressif toolchain.
+tools/                Python. Build time only, regenerates the NIST vectors.
 ```
+
+Everything that runs is Rust. The one Python file, `tools/fetch_acvp_vectors.py`,
+downloads NIST's ACVP test vectors and writes the JSON the known-answer tests
+read. It uses the standard library only, so it adds nothing to `cargo tree`,
+and it never runs on a device or touches key material. Its output does not have
+to be trusted either: CI re-downloads the vectors on every push and compares
+the SHA-256 against the committed file, so the data is checked rather than the
+tool.
 
 [docs/architecture.md](docs/architecture.md) covers the protocol in detail: the
 message flow, the container and nonce layouts, why ML-KEM-512 rather than 768,
@@ -406,6 +415,26 @@ then a single-hop group, and multi-hop last and only if range turns out to be a
 real constraint. Worth noting that there is no mesh layer in Rust at all today
 -- ESP-WIFI-MESH and ESP-MESH-LITE are C components of ESP-IDF with no binding
 in `esp-radio` -- so multi-hop means writing the routing ourselves.
+
+### Stage 4, a gateway
+
+The nodes have no IP stack and cannot run TLS. A gateway can:
+
+```
+   ESP32 nodes                    gateway                    server
+                                (has an IP stack)
+
+   A ---+
+        |  Lichen over ESP-NOW       +-------+   post-quantum TLS 1.3
+   B ---+--------------------------> |  Pi   | ----------------------->
+        |  ML-KEM-512 + PSK          +-------+   X25519MLKEM768
+   C ---+                                        (RFC 10024)
+```
+
+Two different post-quantum designs for two different device classes, joined at
+the point where IP becomes available. Where exactly that line falls, and what
+hybrid TLS costs on each side of it, is a question nobody has measured
+carefully.
 
 ## Testing and quality
 

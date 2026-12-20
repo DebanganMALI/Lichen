@@ -143,6 +143,49 @@ protect is worth nothing.
 so compromising one does not expose another. There is no ratcheting within a
 session.
 
+## Relationship to post-quantum TLS
+
+The internet's answer to the same threat is [RFC 10024][rfc10024], published in
+August 2026, which standardises post-quantum key agreement for TLS 1.3. It is
+worth comparing against, because a reader who knows it will ask why Lichen
+looks different.
+
+RFC 10024 defines three groups, X25519MLKEM768, SecP256r1MLKEM768 and
+SecP384r1MLKEM1024, and every one of them is **hybrid**: ML-KEM paired with a
+classical elliptic-curve exchange. There is no pure ML-KEM group in the
+standard. The reason given is the combiner property, quoted from RFC 9954:
+security holds "as long as at least one of the component algorithms remains
+secure, even if the others are compromised."
+
+Lichen has that property too, by a different route. Key derivation takes the
+pre-shared key as HKDF salt and the ML-KEM shared secret as input key material,
+so an attacker who breaks ML-KEM still needs the PSK and one who steals the PSK
+still needs the KEM secret. Where TLS combines a post-quantum KEM with a
+classical curve, Lichen combines a post-quantum KEM with a symmetric secret. In
+one respect that is stronger: X25519 falls to a quantum computer and a 32-byte
+symmetric key does not.
+
+**In one respect it is weaker, and the difference matters.** X25519 is
+ephemeral, so TLS gets forward secrecy from both halves of its combiner. The
+PSK is long-term and static. An attacker who records traffic now, later breaks
+ML-KEM, *and* later obtains the PSK can read those past sessions. Either
+compromise alone leaves him with nothing; both together do not. Moving to
+ML-DSA identity would not fix this on its own, and an ephemeral classical
+contribution would.
+
+TLS itself cannot be used here. It needs a reliable ordered stream, so TCP, so
+IP, so Wi-Fi association and a router, which is exactly the infrastructure
+ESP-NOW exists to avoid. The constrained-device equivalent of TLS is EDHOC, and
+Lichen is closer in spirit to that.
+
+One more parallel is worth stating. A 2026 measurement study found roughly half
+of surveyed domains supporting hybrid post-quantum key exchange and none at all
+using post-quantum certificates. Key exchange has moved; authentication has
+not. Lichen is in precisely that position, for the same reason, at a different
+scale.
+
+[rfc10024]: https://datatracker.ietf.org/doc/rfc10024/
+
 ## Reporting
 
 This is a research project with no deployment. Open an issue.
