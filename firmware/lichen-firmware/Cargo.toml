@@ -11,6 +11,10 @@ authors = ["Debangan Mali"]
 [features]
 default = ["esp32s3"]
 
+## Take the identity key from LICHEN_PSK at build time instead of drawing one
+## at boot. Required for two boards; meaningless for the one-chip loopback.
+provisioned = []
+
 esp32s2 = [
   "esp-hal/esp32s2",
   "esp-bootloader-esp-idf/esp32s2",

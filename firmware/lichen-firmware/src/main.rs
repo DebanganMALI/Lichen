@@ -41,10 +41,7 @@ fn main() -> ! {
         loop {}
     };
 
-    // Both roles live in this one process, so the identity key is drawn fresh
-    // at boot. On two boards it is provisioned out of band instead; nothing
-    // else about the handshake changes.
-    let psk = Psk::generate(&mut rng);
+    let psk = identity(&mut rng);
 
     let mut tsens = TemperatureSensor::new(peripherals.TSENS, tsens::Config::default()).ok();
     let calibration = tsens
@@ -65,6 +62,11 @@ fn main() -> ! {
     println!("Lichen, ML-KEM-512 and AES-256-GCM, authenticated by pre-shared key");
     println!("payload {PAYLOAD} B, container {CONTAINER} B");
     println!("public key {KEM_EK_LEN} B, KEM ciphertext {KEM_CT_LEN} B");
+    if cfg!(feature = "provisioned") {
+        println!("identity: key compiled in from LICHEN_PSK");
+    } else {
+        println!("identity: key drawn at boot, loopback only, never for two boards");
+    }
     match calibration {
         Some(true) => println!("die temperature from factory calibration"),
         Some(false) => println!("die temperature uncalibrated, absolute value approximate"),
@@ -78,6 +80,25 @@ fn main() -> ! {
         cycle += 1;
         run(cycle, &mut rng, &psk, tsens.as_mut(), &source, &mut buf);
     }
+}
+
+/// The identity key, from the build environment.
+///
+/// A missing or malformed LICHEN_PSK stops the build. A board that silently
+/// came up with the wrong key would look healthy and talk to nobody.
+#[cfg(feature = "provisioned")]
+fn identity(_rng: &mut Trng) -> Psk {
+    Psk::new(lichen_core::psk_from_hex(env!(
+        "LICHEN_PSK",
+        "LICHEN_PSK is not set. Run `lichen provision` and export it."
+    )))
+}
+
+/// Both roles live in one process here, so a key drawn at boot is correct and
+/// leaks nothing. Two boards need `--features provisioned` instead.
+#[cfg(not(feature = "provisioned"))]
+fn identity(rng: &mut Trng) -> Psk {
+    Psk::generate(rng)
 }
 
 fn run(

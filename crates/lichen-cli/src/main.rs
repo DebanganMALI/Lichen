@@ -3,6 +3,7 @@
 
 mod fault;
 mod fragment;
+mod provision;
 mod rng;
 mod session;
 
@@ -15,6 +16,7 @@ USAGE:
     lichen demo [--size BYTES]   run a full session in-process and report timings
     lichen fault                 injection matrix: where each kind of tampering is caught
     lichen fragment [--mtu N]    fragment counts for the handshake at a given MTU
+    lichen provision             generate an identity key for a pair of boards
 ";
 
 fn main() -> ExitCode {
@@ -25,6 +27,7 @@ fn main() -> ExitCode {
         Some("demo") => session::run(flag(&argv, "--size").unwrap_or(4096)),
         Some("fault") => fault::run(),
         Some("fragment") => fragment::run(flag(&argv, "--mtu").unwrap_or(250)),
+        Some("provision") => provision::run(),
         Some("-h") | Some("--help") | Some("help") => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
