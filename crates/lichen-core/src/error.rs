@@ -16,6 +16,8 @@ pub enum Error {
     InvalidKey,
     /// The nonce counter is spent. Renegotiate rather than reuse one.
     NonceExhausted,
+    /// The handshake has not completed, so no session key exists yet.
+    NotReady,
 }
 
 impl fmt::Display for Error {
@@ -28,6 +30,7 @@ impl fmt::Display for Error {
             Error::AuthenticationFailed => "authentication failed",
             Error::InvalidKey => "invalid encapsulation key",
             Error::NonceExhausted => "nonce sequence exhausted",
+            Error::NotReady => "handshake not complete",
         };
         f.write_str(s)
     }
