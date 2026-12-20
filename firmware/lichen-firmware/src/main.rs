@@ -11,7 +11,7 @@ use esp_hal::{
 };
 use esp_println::println;
 use lichen_core::{
-    container_len, digest, digests_match, InitiatorSession, ResponderSession, DIGEST_LEN,
+    container_len, digest, digests_match, InitiatorSession, Psk, ResponderSession, DIGEST_LEN,
     KEM_CT_LEN, KEM_EK_LEN,
 };
 
@@ -41,6 +41,11 @@ fn main() -> ! {
         loop {}
     };
 
+    // Both roles live in this one process, so the identity key is drawn fresh
+    // at boot. On two boards it is provisioned out of band instead; nothing
+    // else about the handshake changes.
+    let psk = Psk::generate(&mut rng);
+
     let mut tsens = TemperatureSensor::new(peripherals.TSENS, tsens::Config::default()).ok();
     let calibration = tsens
         .as_mut()
@@ -57,7 +62,7 @@ fn main() -> ! {
     let source = digest(&buf.tx);
 
     println!();
-    println!("Lichen, ESP32-S3, ML-KEM-512 and AES-256-GCM");
+    println!("Lichen, ML-KEM-512 and AES-256-GCM, authenticated by pre-shared key");
     println!("payload {PAYLOAD} B, container {CONTAINER} B");
     println!("public key {KEM_EK_LEN} B, KEM ciphertext {KEM_CT_LEN} B");
     match calibration {
@@ -71,13 +76,14 @@ fn main() -> ! {
     let mut cycle: u32 = 0;
     loop {
         cycle += 1;
-        run(cycle, &mut rng, tsens.as_mut(), &source, &mut buf);
+        run(cycle, &mut rng, &psk, tsens.as_mut(), &source, &mut buf);
     }
 }
 
 fn run(
     cycle: u32,
     rng: &mut Trng,
+    psk: &Psk,
     tsens: Option<&mut TemperatureSensor<'_>>,
     source: &[u8; DIGEST_LEN],
     buf: &mut Buffers,
@@ -87,7 +93,7 @@ fn run(
     let keygen = t.elapsed().as_micros();
 
     let t = Instant::now();
-    let (responder, ct) = match ResponderSession::accept(rng, &ek) {
+    let (responder, ct) = match ResponderSession::accept(rng, psk, &ek) {
         Ok(v) => v,
         Err(e) => {
             println!("cycle {cycle} aborted, encapsulation rejected the key: {e}");
@@ -97,7 +103,7 @@ fn run(
     let encap = t.elapsed().as_micros();
 
     let t = Instant::now();
-    initiator.accept_ciphertext(&ct);
+    initiator.accept_ciphertext(psk, &ct);
     let decap = t.elapsed().as_micros();
 
     let t = Instant::now();

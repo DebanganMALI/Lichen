@@ -13,6 +13,8 @@ pub const AES_KEY_LEN: usize = 32;
 pub const NONCE_LEN: usize = 12;
 pub const TAG_LEN: usize = 16;
 pub const DIGEST_LEN: usize = 32;
+/// Pre-shared node identity key.
+pub const PSK_LEN: usize = 32;
 
 pub const MAGIC: [u8; 4] = *b"LCN1";
 pub const VERSION: u8 = 1;

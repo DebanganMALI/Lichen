@@ -7,12 +7,13 @@
 use rand_core::CryptoRng;
 
 use crate::{
-    open, respond, seal, Direction, Error, Initiator, NonceSequence, Result, SessionKey,
-    KEM_CT_LEN, KEM_EK_LEN, PREFIX_LEN,
+    open, respond, seal, Direction, Error, Initiator, NonceSequence, Psk, Result, SessionKey,
+    Transcript, KEM_CT_LEN, KEM_EK_LEN, PREFIX_LEN,
 };
 
 pub struct InitiatorSession {
     kem: Initiator,
+    ek: [u8; KEM_EK_LEN],
     key: Option<SessionKey>,
     nonces: NonceSequence,
 }
@@ -25,6 +26,7 @@ impl InitiatorSession {
         rng.fill_bytes(&mut prefix);
         let session = InitiatorSession {
             kem,
+            ek,
             key: None,
             nonces: NonceSequence::new(Direction::InitiatorToResponder, prefix),
         };
@@ -32,8 +34,15 @@ impl InitiatorSession {
     }
 
     /// Absorb the responder's ciphertext and derive the session key.
-    pub fn accept_ciphertext(&mut self, ct: &[u8; KEM_CT_LEN]) {
-        self.key = Some(SessionKey::derive(&self.kem.decapsulate(ct)));
+    ///
+    /// This never fails, by design: a wrong PSK and a tampered ciphertext both
+    /// produce a usable but different key, and the mismatch surfaces at the
+    /// authentication tag rather than here. Reporting it earlier would tell an
+    /// attacker which of his guesses was closer.
+    pub fn accept_ciphertext(&mut self, psk: &Psk, ct: &[u8; KEM_CT_LEN]) {
+        let transcript = Transcript::new(&self.ek, ct);
+        let ss = self.kem.decapsulate(ct);
+        self.key = Some(SessionKey::derive(psk, &ss, &transcript));
     }
 
     pub fn is_ready(&self) -> bool {
@@ -60,12 +69,14 @@ impl ResponderSession {
     /// Encapsulate against the initiator's key, returning the ciphertext to send back.
     pub fn accept<R: CryptoRng>(
         rng: &mut R,
+        psk: &Psk,
         ek: &[u8; KEM_EK_LEN],
     ) -> Result<(Self, [u8; KEM_CT_LEN])> {
         let (ct, ss) = respond(rng, ek)?;
+        let transcript = Transcript::new(ek, &ct);
         Ok((
             ResponderSession {
-                key: SessionKey::derive(&ss),
+                key: SessionKey::derive(psk, &ss, &transcript),
             },
             ct,
         ))
@@ -86,9 +97,10 @@ mod tests {
 
     fn handshake() -> (InitiatorSession, ResponderSession) {
         let mut rng = OsRng;
+        let psk = Psk::generate(&mut rng);
         let (mut a, ek) = InitiatorSession::start(&mut rng);
-        let (b, ct) = ResponderSession::accept(&mut rng, &ek).unwrap();
-        a.accept_ciphertext(&ct);
+        let (b, ct) = ResponderSession::accept(&mut rng, &psk, &ek).unwrap();
+        a.accept_ciphertext(&psk, &ct);
         (a, b)
     }
 
@@ -155,11 +167,12 @@ mod tests {
     #[test]
     fn a_tampered_handshake_ciphertext_surfaces_at_the_tag() {
         let mut rng = OsRng;
+        let psk = Psk::generate(&mut rng);
         let (mut a, ek) = InitiatorSession::start(&mut rng);
-        let (b, mut ct) = ResponderSession::accept(&mut rng, &ek).unwrap();
+        let (b, mut ct) = ResponderSession::accept(&mut rng, &psk, &ek).unwrap();
 
         ct[100] ^= 0x01;
-        a.accept_ciphertext(&ct);
+        a.accept_ciphertext(&psk, &ct);
         assert!(a.is_ready());
 
         let container = send(&mut a, b"payload under a mismatched key");
@@ -173,6 +186,48 @@ mod tests {
     #[test]
     fn a_malformed_encapsulation_key_is_refused() {
         let mut rng = OsRng;
-        assert!(ResponderSession::accept(&mut rng, &[0xff; KEM_EK_LEN]).is_err());
+        let psk = Psk::generate(&mut rng);
+        assert!(ResponderSession::accept(&mut rng, &psk, &[0xff; KEM_EK_LEN]).is_err());
+    }
+
+    #[test]
+    fn a_peer_with_the_wrong_psk_cannot_open_anything() {
+        let mut rng = OsRng;
+        let (mut a, ek) = InitiatorSession::start(&mut rng);
+
+        // The responder answers correctly but was provisioned with another key.
+        let impostor = Psk::generate(&mut rng);
+        let (b, ct) = ResponderSession::accept(&mut rng, &impostor, &ek).unwrap();
+
+        let ours = Psk::generate(&mut rng);
+        a.accept_ciphertext(&ours, &ct);
+        assert!(a.is_ready());
+
+        let container = send(&mut a, b"for a node that knows us");
+        let mut out = vec![0u8; 64];
+        assert_eq!(
+            b.open_into(&container, &mut out),
+            Err(Error::AuthenticationFailed)
+        );
+    }
+
+    #[test]
+    fn a_relayed_handshake_does_not_survive_substitution() {
+        let mut rng = OsRng;
+        let psk = Psk::generate(&mut rng);
+
+        // A middleman lets the real key through but answers with his own
+        // ciphertext, generated against a key pair of his own.
+        let (mut a, _ek) = InitiatorSession::start(&mut rng);
+        let (_, attacker_ek) = InitiatorSession::start(&mut rng);
+        let (middleman, ct) = ResponderSession::accept(&mut rng, &psk, &attacker_ek).unwrap();
+
+        a.accept_ciphertext(&psk, &ct);
+        let container = send(&mut a, b"intended for the real responder");
+        let mut out = vec![0u8; 64];
+        assert_eq!(
+            middleman.open_into(&container, &mut out),
+            Err(Error::AuthenticationFailed)
+        );
     }
 }

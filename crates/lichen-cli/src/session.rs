@@ -1,29 +1,31 @@
 use std::time::Instant;
 
 use lichen_core::{
-    container_len, digest, digests_match, Error, InitiatorSession, ResponderSession, KEM_CT_LEN,
-    KEM_EK_LEN,
+    container_len, digest, digests_match, Error, InitiatorSession, Psk, ResponderSession,
+    KEM_CT_LEN, KEM_EK_LEN,
 };
 
 use crate::rng::OsRng;
 
 pub fn run(size: usize) -> Result<(), Error> {
     let mut rng = OsRng;
+    let psk = Psk::generate(&mut rng);
     let file: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
     let source = digest(&file);
 
-    println!("Lichen session, {size} byte payload\n");
+    println!("Lichen session, {size} byte payload");
+    println!("authenticated with a 32-byte pre-shared key\n");
 
     let t = Instant::now();
     let (mut initiator, ek) = InitiatorSession::start(&mut rng);
     let keygen = t.elapsed();
 
     let t = Instant::now();
-    let (responder, ct) = ResponderSession::accept(&mut rng, &ek)?;
+    let (responder, ct) = ResponderSession::accept(&mut rng, &psk, &ek)?;
     let encap = t.elapsed();
 
     let t = Instant::now();
-    initiator.accept_ciphertext(&ct);
+    initiator.accept_ciphertext(&psk, &ct);
     let decap = t.elapsed();
 
     let mut container = vec![0u8; container_len(file.len())];

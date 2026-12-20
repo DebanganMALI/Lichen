@@ -111,7 +111,7 @@ pub fn open(key: &SessionKey, container: &[u8], out: &mut [u8]) -> Result<usize>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{respond, test_rng::OsRng, Initiator};
+    use crate::{respond, test_rng::OsRng, Initiator, Psk, Transcript};
     extern crate std;
     use std::vec;
     use std::vec::Vec;
@@ -123,7 +123,12 @@ mod tests {
         let (initiator, ek) = Initiator::new(&mut rng);
         let (ct, ss_b) = respond(&mut rng, &ek).unwrap();
         let ss_a = initiator.decapsulate(&ct);
-        (SessionKey::derive(&ss_a), SessionKey::derive(&ss_b))
+        let psk = Psk::generate(&mut rng);
+        let t = Transcript::new(&ek, &ct);
+        (
+            SessionKey::derive(&psk, &ss_a, &t),
+            SessionKey::derive(&psk, &ss_b, &t),
+        )
     }
 
     fn sealed(key: &SessionKey) -> Vec<u8> {

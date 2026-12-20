@@ -4,6 +4,7 @@
 mod container;
 mod digest;
 mod error;
+mod identity;
 mod kdf;
 mod kem;
 mod nonce;
@@ -17,7 +18,8 @@ mod test_rng;
 pub use container::{open, seal};
 pub use digest::{digest, digests_match, Hasher};
 pub use error::{Error, Result};
-pub use kdf::SessionKey;
+pub use identity::Psk;
+pub use kdf::{SessionKey, Transcript};
 pub use kem::{respond, Initiator, SharedSecret};
 pub use nonce::{Direction, NonceSequence, PREFIX_LEN};
 pub use params::*;

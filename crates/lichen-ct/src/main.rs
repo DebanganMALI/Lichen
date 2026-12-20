@@ -27,8 +27,8 @@
 
 use dudect_bencher::{ctbench_main, rand::Rng, BenchRng, Class, CtRunner};
 use lichen_core::{
-    container_len, digest, digests_match, respond, seal, Initiator, SessionKey, HEADER_LEN,
-    KEM_CT_LEN, KEM_EK_LEN, NONCE_LEN, TAG_LEN,
+    container_len, digest, digests_match, respond, seal, Initiator, Psk, SessionKey, Transcript,
+    HEADER_LEN, KEM_CT_LEN, KEM_EK_LEN, NONCE_LEN, TAG_LEN,
 };
 
 /// Drives the KEM from dudect's deterministic generator so runs are reproducible.
@@ -100,7 +100,12 @@ fn tag_verification(runner: &mut CtRunner, rng: &mut BenchRng) {
         let mut a = Adapter(rng);
         respond(&mut a, &ek).expect("valid ek").0
     };
-    let key = SessionKey::derive(&initiator.decapsulate(&ct));
+    let psk = Psk::generate(&mut Adapter(rng));
+    let key = SessionKey::derive(
+        &psk,
+        &initiator.decapsulate(&ct),
+        &Transcript::new(&ek, &ct),
+    );
 
     let plaintext = [0x41u8; 256];
     let mut good = vec![0u8; container_len(plaintext.len())];
@@ -157,7 +162,12 @@ fn sealing(runner: &mut CtRunner, rng: &mut BenchRng) {
         let mut a = Adapter(rng);
         respond(&mut a, &ek).expect("valid ek").0
     };
-    let key = SessionKey::derive(&initiator.decapsulate(&ct));
+    let psk = Psk::generate(&mut Adapter(rng));
+    let key = SessionKey::derive(
+        &psk,
+        &initiator.decapsulate(&ct),
+        &Transcript::new(&ek, &ct),
+    );
 
     let zeros = [0u8; 512];
     let mut random = [0u8; 512];

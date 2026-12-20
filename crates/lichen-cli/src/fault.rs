@@ -1,4 +1,4 @@
-use lichen_core::{container_len, Error, InitiatorSession, ResponderSession, HEADER_LEN};
+use lichen_core::{container_len, Error, InitiatorSession, Psk, ResponderSession, HEADER_LEN};
 
 use crate::rng::OsRng;
 
@@ -6,9 +6,10 @@ const MSG: &[u8] = b"Lichen fault injection matrix";
 
 pub fn run() -> Result<(), Error> {
     let mut rng = OsRng;
+    let psk = Psk::generate(&mut rng);
     let (mut initiator, ek) = InitiatorSession::start(&mut rng);
-    let (responder, ct) = ResponderSession::accept(&mut rng, &ek)?;
-    initiator.accept_ciphertext(&ct);
+    let (responder, ct) = ResponderSession::accept(&mut rng, &psk, &ek)?;
+    initiator.accept_ciphertext(&psk, &ct);
 
     let mut buf = vec![0u8; container_len(MSG.len())];
     let n = initiator.seal_next(MSG, &mut buf)?;
@@ -32,9 +33,9 @@ pub fn run() -> Result<(), Error> {
     // decapsulation, only by the tag that the resulting key fails to verify.
     let mut rng = OsRng;
     let (mut a, ek2) = InitiatorSession::start(&mut rng);
-    let (b, mut ct2) = ResponderSession::accept(&mut rng, &ek2)?;
+    let (b, mut ct2) = ResponderSession::accept(&mut rng, &psk, &ek2)?;
     ct2[100] ^= 0x01;
-    a.accept_ciphertext(&ct2);
+    a.accept_ciphertext(&psk, &ct2);
 
     let mut c2 = vec![0u8; container_len(MSG.len())];
     let n2 = a.seal_next(MSG, &mut c2)?;
@@ -48,6 +49,27 @@ pub fn run() -> Result<(), Error> {
     println!(
         "    open()                   {:?}",
         b.open_into(&c2, &mut out).unwrap_err()
+    );
+
+    // Identity: a responder who runs the protocol perfectly but was never
+    // provisioned with our key derives a different session key.
+    let (mut c, ek3) = InitiatorSession::start(&mut rng);
+    let stranger = Psk::generate(&mut rng);
+    let (d, ct3) = ResponderSession::accept(&mut rng, &stranger, &ek3)?;
+    c.accept_ciphertext(&psk, &ct3);
+
+    let mut c3 = vec![0u8; container_len(MSG.len())];
+    let n3 = c.seal_next(MSG, &mut c3)?;
+    c3.truncate(n3);
+
+    println!();
+    println!("  Responder holds the wrong pre-shared key");
+    println!("    handshake completed      yes, with no error reported");
+    println!("    handshake reported       ready: {}", c.is_ready());
+    let mut out = vec![0u8; MSG.len()];
+    println!(
+        "    open()                   {:?}",
+        d.open_into(&c3, &mut out).unwrap_err()
     );
 
     Ok(())
