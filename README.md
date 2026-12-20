@@ -144,7 +144,7 @@ The decapsulation failure rate for ML-KEM-512 is $\delta \approx 2^{-138.8}$
 
 Security rests on Module Learning With Errors. Given
 
-$$\mathbf{A} \overset{\$}{\leftarrow} R_q^{k \times k}, \qquad
+$$\mathbf{A} \leftarrow R_q^{k \times k} \text{ uniformly}, \qquad
 \mathbf{b} = \mathbf{A}\mathbf{s} + \mathbf{e}, \qquad
 \mathbf{s}, \mathbf{e} \leftarrow \beta_{\eta}^k$$
 
@@ -186,7 +186,7 @@ oracles of that kind have broken lattice schemes before.
 This part is Lichen's own. Let $\mathit{psk} \in \{0,1\}^{256}$ be the
 pre-shared identity key. The transcript binds the handshake:
 
-$$\tau = \mathrm{SHA\text{-}256}\big(\texttt{"LCN1"} \,\|\, v \,\|\, ek \,\|\, c\big), \qquad v = 1$$
+$$\tau = \mathrm{SHA256}\big(\texttt{"LCN1"} \,\|\, v \,\|\, ek \,\|\, c\big), \qquad v = 1$$
 
 The file key comes from HKDF-SHA256 with the PSK as salt and the ML-KEM shared
 secret as input key material:
@@ -225,7 +225,7 @@ GCM nonce yields the GHASH subkey and with it arbitrary forgery.
 
 ### The container
 
-$$(C, T) = \mathrm{GCM}\text{-}\mathrm{Enc}\big(K_{\text{file}},\, N,\, A,\, P\big)$$
+$$(C, T) = \mathrm{GCM\text{-}Enc}\big(K_{\text{file}},\, N,\, A,\, P\big)$$
 
 with the header as associated data $A$, so the nonce and declared length are
 covered by the tag. Size is affine in the payload:
