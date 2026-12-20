@@ -9,7 +9,9 @@ what it does not, and why each choice was made.
 A file transfer protocol between two constrained devices:
 
 - **ML-KEM-512** (FIPS 203) establishes a shared secret. NIST security category 1.
-- **HKDF-SHA256** derives an AES-256 key from that secret, with domain separation.
+- **A 32-byte pre-shared key**, provisioned out of band, supplies identity.
+- **HKDF-SHA256** derives an AES-256 key from the shared secret salted with the
+  PSK, with domain separation and the handshake transcript folded in.
 - **AES-256-GCM** encrypts the payload and authenticates it together with the header.
 - **SHA-256** proves the recovered file is byte-identical to the source.
 
@@ -33,6 +35,21 @@ ML-KEM uses implicit rejection: a corrupted ciphertext produces a different
 shared secret rather than an error. The API has no way to report "decapsulation
 failed", so there is nothing to probe. Detection happens only at the GCM tag.
 
+**An active man-in-the-middle.**
+The handshake is authenticated by a pre-shared key, mixed in as the HKDF salt.
+An attacker who substitutes his own encapsulation key completes the exchange
+with each side quite happily and derives a session key neither of them holds,
+so every container he relays fails to open. The handshake transcript, a hash
+over the magic, the version, the encapsulation key and the KEM ciphertext, is
+folded into derivation as well, so altering, replaying or splicing any
+handshake message changes the key on both sides.
+
+Note what this does not do. There is no failure reported at the handshake: a
+wrong PSK, a tampered ciphertext and an interposed attacker all look identical,
+and all surface as `AuthenticationFailed` when a container is opened. That is
+deliberate, and the same reasoning as ML-KEM's implicit rejection. Telling an
+attacker which part of his guess was wrong is telling him how to guess better.
+
 **Timing-based key recovery.**
 All secret comparisons use `subtle`'s constant-time primitives. `lichen-ct`
 tests decapsulation, tag verification, digest comparison and sealing with the
@@ -40,22 +57,18 @@ dudect method; see the limitations below for what that does and does not prove.
 
 ### NOT defended against
 
-**An active man-in-the-middle. This is the largest gap.**
+**An attacker who holds the pre-shared key.** Everything below assumes he does
+not. A node that leaks its PSK offers an attacker every session it will ever
+have with that peer, and the PSK is only as good as the channel it was
+provisioned over.
 
-The handshake is unauthenticated. An attacker positioned between the two devices
-can substitute their own encapsulation key, complete a session with each side
-separately, and read and modify everything. Nothing in the current protocol
-detects this.
-
-Lichen is therefore secure against a *passive* quantum adversary and an attacker
-who can only corrupt packets, not against one who can inject them at handshake
-time. Closing this requires authenticating the encapsulation key, with ML-DSA
-signatures over a provisioned identity key or with a pre-shared secret
-established out of band. That is the first item of future work, not an
-afterthought.
-
-**Replay of a complete session.** An attacker who records a full handshake and
-container can replay it. The receiver has no record of past sessions.
+**Replay by a responder that repeats its randomness.** A full recorded exchange
+no longer opens against a healthy responder, because the responder draws fresh
+randomness for every handshake, its ciphertext differs, and the transcript binds
+the session key to it. But that rests on the responder's generator rather than
+on bookkeeping: Lichen keeps no record of past sessions, so a responder whose
+RNG repeats is replayable. This is one more reason the firmware refuses to start
+without a real entropy source.
 
 **Compromise of either device.** The decapsulation key lives in RAM. Anyone with
 physical access, a debugger, or code execution on the node has it.
@@ -111,6 +124,20 @@ arbitrary forgery. The counter never wraps; exhaustion is an error.
 **Maximum file size is about 62 KB** at ESP-NOW v1's 250-byte MTU, set by the
 256-fragment reassembly limit rather than by memory or by the cryptography. Run
 `lichen fragment` for the exact figures at a given MTU.
+
+**Pre-shared keys do not scale, and that is a real limit.** Identity here is
+symmetric: every pair of nodes needs its own key, so N nodes need N(N-1)/2 of
+them, and a compromised node exposes every link it had. There is no revocation,
+no rotation and no way for a node to prove its identity to a party it has never
+met. A group larger than a handful of devices wants asymmetric identity instead,
+which for a post-quantum design means ML-DSA (FIPS 204) signatures over the
+transcript. That is the next piece of work, and it is a replacement for this
+mechanism rather than an addition to it.
+
+**Provisioning is out of scope and is the weak link.** Lichen says how to use a
+PSK, not how to get one onto two devices safely. A key typed into a build
+script, committed to a repository or sent over the same radio it is meant to
+protect is worth nothing.
 
 **No forward secrecy beyond the session.** Each session has an independent key,
 so compromising one does not expose another. There is no ratcheting within a

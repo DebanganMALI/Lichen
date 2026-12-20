@@ -164,16 +164,17 @@ cargo run --release -p lichen-cli -- demo --size 4096
 
 ```
 Lichen session, 4096 byte payload
+authenticated with a 32-byte pre-shared key
 
   phase                       bytes      time
-  ML-KEM-512 keygen            800   164.50µs
-  ML-KEM-512 encapsulate       768    22.83µs
-  ML-KEM-512 decapsulate         -    26.19µs
-  AES-256-GCM seal            4133    61.89µs
-  AES-256-GCM open            4096     4.16µs
+  ML-KEM-512 keygen             800    90.32µs
+  ML-KEM-512 encapsulate        768    16.05µs
+  ML-KEM-512 decapsulate          -    24.46µs
+  AES-256-GCM seal             4133    35.94µs
+  AES-256-GCM open             4096     3.34µs
 
-  handshake total                -   213.52µs
-  container overhead            37
+  handshake total                 -   130.83µs
+  container overhead             37
 
   SHA-256 source     d67c656e01756650d77717b0839985a056ec28ffe174601d690fc407a2ceffca
   SHA-256 recovered  d67c656e01756650d77717b0839985a056ec28ffe174601d690fc407a2ceffca
@@ -192,11 +193,14 @@ cargo run --release -p lichen-cli -- fault
 ```
 
 This flips one bit at a time through each region of the container and prints
-where the damage is caught. The interesting case is a corrupted ML-KEM
-ciphertext: decapsulation does not fail, because FIPS 203 requires implicit
-rejection, so the responder derives a different shared secret and the failure
-surfaces as `AuthenticationFailed` when the container is opened. A scheme that
-returned an error at decapsulation instead would hand an attacker an oracle.
+where the damage is caught, then runs two cases that are not bit flips at all.
+A corrupted ML-KEM ciphertext does not make decapsulation fail, because FIPS 203
+requires implicit rejection, so the responder derives a different shared secret
+and the failure surfaces as `AuthenticationFailed` at the container. A responder
+holding the wrong pre-shared key behaves exactly the same way: the handshake
+completes, reports itself ready, and nothing opens. Both are deliberate. An
+error that distinguished between them would tell an attacker which half of his
+guess was right.
 
 And find the real size ceiling for a given radio:
 

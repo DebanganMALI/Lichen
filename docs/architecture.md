@@ -8,9 +8,9 @@ quantum computer exists. It establishes a key with ML-KEM-512, seals the file
 with AES-256-GCM, fragments the result to fit a small radio, and verifies at the
 far end that what came out is byte for byte what went in.
 
-It is not a transport, a filesystem or a key management system. It has no
-notion of identity, which is the single largest thing it does not do; see
-[SECURITY.md](../SECURITY.md).
+It is not a transport, a filesystem or a key management system. Identity is a
+32-byte pre-shared key provisioned out of band; Lichen uses one but does not
+distribute one. See [SECURITY.md](../SECURITY.md).
 
 ## Stages
 
@@ -39,7 +39,11 @@ firmware emits, to characterise timing, die temperature and failure rate.
       |  decapsulate                                        |
       |                                                     |
       |  both now hold the same 32-byte shared secret       |
-      |  HKDF-SHA256 -> 32-byte AES key                     |
+      |                                                     |
+      |  transcript = SHA-256(magic | version | ek | ct)    |
+      |  key = HKDF-SHA256(salt = PSK,                      |
+      |                    ikm  = shared secret,            |
+      |                    info = label | transcript)       |
       |                                                     |
       |  ---- container: header | ciphertext | tag ------>  |
       |                                                     |  open, verify
@@ -70,10 +74,31 @@ key.
 
 ## From shared secret to file key
 
-The 32-byte shared secret is not used as a cipher key directly. It passes
-through HKDF-SHA256 with the context string `lichen/v1 aes-256-gcm file key`,
-which domain-separates this use from any future one and means a protocol change
-cannot accidentally reuse the same bytes for a different purpose.
+The 32-byte shared secret is not used as a cipher key directly, and it is not
+used alone. Three things go into HKDF-SHA256:
+
+The pre-shared key is the salt. This is what supplies identity, which ML-KEM
+cannot: the KEM establishes a secret with whoever is at the other end, and the
+PSK decides whether that party is the one you meant. An attacker who interposes
+himself completes the exchange perfectly well and derives a key nobody else
+holds, so nothing he relays afterwards opens. Note the shape of the composition:
+an eavesdropper who later breaks the KEM still needs the PSK, and an attacker
+who steals the PSK still needs the KEM secret.
+
+The shared secret is the input key material, as before.
+
+The info string is the label `lichen/v1 aes-256-gcm file key` followed by the
+transcript, a SHA-256 hash over the magic, the version, the encapsulation key
+and the KEM ciphertext. Binding the transcript means the session key depends on
+the exact bytes that crossed the link, so an attacker who alters, replays or
+splices a handshake message changes the key at both ends rather than merely
+corrupting one message.
+
+Nothing in that chain can fail loudly. A wrong PSK, a tampered ciphertext and an
+interposed attacker all produce a usable key that happens to be the wrong one,
+and all surface identically as an authentication failure when a container is
+opened. This is the same reasoning as ML-KEM's implicit rejection, applied one
+layer up: an error that distinguishes between these cases is an oracle.
 
 ## The container
 
@@ -156,6 +181,7 @@ wrapped in `Zeroizing` so they are cleared when dropped.
 
 | Item | Size |
 | --- | --- |
+| pre-shared key | 32 B |
 | encapsulation key | 800 B |
 | decapsulation key, expanded | 1632 B |
 | KEM ciphertext | 768 B |
