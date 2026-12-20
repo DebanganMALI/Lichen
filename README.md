@@ -262,6 +262,15 @@ is only pseudo-random unless the RF subsystem or the ADC is feeding it noise,
 and an ML-KEM key drawn from a weak seed is recoverable while looking perfectly
 ordinary. There is no safe way to continue, so it stops.
 
+## Hardware
+
+One ESP32-S3-DevKitC-1 and a USB-C cable are enough for the loopback firmware;
+the two-party transfer needs two of each.
+[docs/hardware.md](docs/hardware.md) lists the full bill of materials, explains
+why the S3 rather than a standard ESP32, and separates what is needed to run
+the code from what is needed to measure it. Captured runs and the schema they
+follow live in [results/](results/).
+
 ## Testing and quality
 
 ```sh
