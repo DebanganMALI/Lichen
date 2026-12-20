@@ -72,10 +72,14 @@ logging. All software used is open source.
 
 ## A note on the radio
 
-The firmware fragments for a 250-byte MTU, which is ESP-NOW version 1.
-Version 2 raises the payload to 1470 bytes, which would carry the 800-byte
-public key and the 768-byte ciphertext in single packets and remove
-fragmentation from the critical path entirely. The design does not depend on
-that, deliberately: version 2 support in the Rust radio stack is not something
-to assume, and a protocol that already survives fragmentation loses nothing by
-discovering later that it does not need it.
+The firmware fragments for a 250-byte MTU, which is ESP-NOW version 1. Version 2
+raises the payload to 1470 bytes, and the Rust radio crate does expose it:
+`esp-radio` 1.0.0-rc.0, formerly `esp-wifi`, defines both
+`ESP_NOW_MAX_DATA_LEN_V1` at 250 and `ESP_NOW_MAX_DATA_LEN_V2` at 1470. At v2
+the 800-byte public key and the 768-byte ciphertext each travel in a single
+packet, and the file ceiling rises from about 62 KB to roughly 366 KB.
+
+Stage 2 should therefore use v2 and keep the fragmenter, which still earns its
+place: it is what lets the same protocol run over a narrower link, and a design
+that survives fragmentation loses nothing by discovering it does not always
+need it.
