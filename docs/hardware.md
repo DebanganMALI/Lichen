@@ -39,6 +39,13 @@ merely run it.
 For contrast, an Arduino Uno has 2 KB of RAM in total. It cannot run ML-KEM-512
 at any security level, and no amount of optimisation changes that.
 
+## Other chips in the family
+
+The firmware also builds for the ESP32-S2, C3, C6 and H2, so anyone with one of
+those boards can run it without buying an S3. The original ESP32 is the one
+exclusion: it has no on-die temperature sensor, which is precisely the
+measurement this project is built around.
+
 ## For the measurement work
 
 None of these are needed to run the firmware. They exist to make the thermal

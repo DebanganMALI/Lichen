@@ -1,0 +1,61 @@
+[package]
+name = "lichen-firmware"
+description = "Lichen firmware for Espressif microcontrollers"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/DebanganMALI/Lichen"
+authors = ["Debangan Mali"]
+
+[features]
+default = ["esp32s3"]
+
+esp32s2 = [
+  "esp-hal/esp32s2",
+  "esp-bootloader-esp-idf/esp32s2",
+  "esp-println/esp32s2",
+  "esp-backtrace/esp32s2",
+]
+esp32s3 = [
+  "esp-hal/esp32s3",
+  "esp-bootloader-esp-idf/esp32s3",
+  "esp-println/esp32s3",
+  "esp-backtrace/esp32s3",
+]
+esp32c3 = [
+  "esp-hal/esp32c3",
+  "esp-bootloader-esp-idf/esp32c3",
+  "esp-println/esp32c3",
+  "esp-backtrace/esp32c3",
+]
+esp32c6 = [
+  "esp-hal/esp32c6",
+  "esp-bootloader-esp-idf/esp32c6",
+  "esp-println/esp32c6",
+  "esp-backtrace/esp32c6",
+]
+esp32h2 = [
+  "esp-hal/esp32h2",
+  "esp-bootloader-esp-idf/esp32h2",
+  "esp-println/esp32h2",
+  "esp-backtrace/esp32h2",
+]
+
+[dependencies]
+esp-hal = { version = "1.3", features = ["unstable"] }
+esp-bootloader-esp-idf = "0.7"
+esp-println = "0.19"
+esp-backtrace = { version = "0.21", features = ["panic-handler", "println"] }
+lichen-core = { path = "../../crates/lichen-core" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+overflow-checks = false
+debug = 2
+
+[profile.dev]
+opt-level = 2

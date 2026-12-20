@@ -17,7 +17,7 @@ notion of identity, which is the single largest thing it does not do; see
 Stage 1 runs both roles on one chip. There is no radio, so what it proves is the
 cryptography, the memory budget, the per-operation timing and the thermal
 behaviour under continuous load. This is what the firmware in
-`firmware/lichen-esp32s3` does today, and what the Wokwi target simulates.
+`firmware/lichen-firmware` does today, and what the Wokwi target simulates.
 
 Stage 2 splits the roles across two boards over ESP-NOW. The protocol does not
 change; `wire.rs` already fragments and reassembles for a 250-byte MTU, and the

@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DebanganMALI/Lichen/actions/workflows/ci.yml"><img src="https://github.com/DebanganMALI/Lichen/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Rust-1.87%2B-c3d54a?labelColor=2b2e26" alt="Rust 1.87+">
-  <img src="https://img.shields.io/badge/target-ESP32--S3-1d7a6c?labelColor=2b2e26" alt="ESP32-S3">
+  <img src="https://img.shields.io/badge/target-ESP32%20family-1d7a6c?labelColor=2b2e26" alt="ESP32 family">
   <img src="https://img.shields.io/badge/no__std-yes-e4902b?labelColor=2b2e26" alt="no_std">
   <img src="https://img.shields.io/badge/ML--KEM-512-b1402f?labelColor=2b2e26" alt="ML-KEM-512">
   <img src="https://img.shields.io/badge/licence-MIT-7a9e3f?labelColor=2b2e26" alt="MIT">
@@ -208,7 +208,7 @@ At ESP-NOW v1's 250-byte MTU a file can be about 62 KB. That bound comes from
 the 256-fragment reassembly window, not from memory and not from the
 cryptography.
 
-## Run it on an ESP32-S3
+## Run it on a board
 
 Stage 1 runs both protocol roles on a single chip, so one board and a USB-C
 cable are all the hardware you need. It generates a key pair, performs the
@@ -217,12 +217,11 @@ row per cycle with the timings and the die temperature.
 
 The quickest route needs no toolchain at all. Every push builds the firmware on
 CI and attaches the image to the run, so open the latest run of the `firmware`
-workflow under Actions, download the `lichen-esp32s3-elf` artifact, and flash
-it:
+workflow under Actions, download the artifact for your chip, and flash it:
 
 ```sh
 cargo install espflash
-espflash flash --monitor lichen-esp32s3
+espflash flash --monitor lichen-firmware
 ```
 
 To build it yourself, install Espressif's Xtensa toolchain, which is a separate
@@ -237,9 +236,16 @@ espup install
 On Windows that last line is `. $env:USERPROFILE\export-esp.ps1` instead. Then:
 
 ```sh
-cd firmware/lichen-esp32s3
+cd firmware/lichen-firmware
 cargo run --release
 ```
+
+That targets the ESP32-S3. The same firmware builds for the S2, C3, C6 and H2
+by naming the chip and its target; the table in
+[firmware/lichen-firmware](firmware/lichen-firmware/) lists all five. The
+original ESP32 is deliberately not among them, because it is the only chip in
+the family with no on-die temperature sensor and so cannot answer the question
+this firmware exists to ask.
 
 `cargo run` flashes the board and opens the serial monitor, because the runner
 is configured in `.cargo/config.toml`. The output starts with a header stating
