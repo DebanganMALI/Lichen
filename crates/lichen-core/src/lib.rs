@@ -6,6 +6,7 @@ mod digest;
 mod error;
 mod kdf;
 mod kem;
+mod nonce;
 mod params;
 mod wire;
 
@@ -17,5 +18,6 @@ pub use digest::{digest, digests_match, Hasher};
 pub use error::{Error, Result};
 pub use kdf::SessionKey;
 pub use kem::{respond, Initiator, SharedSecret};
+pub use nonce::{Direction, NonceSequence, PREFIX_LEN};
 pub use params::*;
 pub use wire::{Fragmenter, Reassembler, ESP_NOW_V1_MTU, FRAG_HEADER_LEN, MAX_FRAGMENTS};

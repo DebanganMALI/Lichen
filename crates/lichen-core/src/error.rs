@@ -14,6 +14,8 @@ pub enum Error {
     AuthenticationFailed,
     /// Encapsulation key bytes are not a valid ML-KEM-512 key.
     InvalidKey,
+    /// The nonce counter is spent. Renegotiate rather than reuse one.
+    NonceExhausted,
 }
 
 impl fmt::Display for Error {
@@ -25,6 +27,7 @@ impl fmt::Display for Error {
             Error::BadVersion => "unsupported version",
             Error::AuthenticationFailed => "authentication failed",
             Error::InvalidKey => "invalid encapsulation key",
+            Error::NonceExhausted => "nonce sequence exhausted",
         };
         f.write_str(s)
     }
