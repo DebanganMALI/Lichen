@@ -14,6 +14,9 @@ on:
       - ".github/workflows/firmware.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -47,6 +50,10 @@ jobs:
           default: true
           buildtargets: esp32s2,esp32s3
           ldproxy: false
+          # espup asks the GitHub API which Xtensa Rust release is current.
+          # Five parallel jobs exhaust the unauthenticated rate limit, so the
+          # run's own token is passed to raise it.
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: Swatinem/rust-cache@v2
         with:
