@@ -311,6 +311,102 @@ why the S3 rather than a standard ESP32, and separates what is needed to run
 the code from what is needed to measure it. Captured runs and the schema they
 follow live in [results/](results/).
 
+## Where this is going
+
+Neither of the two stages below is built. What exists today is one chip running
+both roles with no radio involved. These diagrams are the design, so that the
+shape of the thing is clear before the code arrives, not a description of what
+this repository currently does.
+
+### Stage 2, two boards
+
+```
+   message.txt                                                 message.txt
+        |                                                            ^
+        v                                                            |
+  +-------------------+                               +-------------------+
+  |  BOARD A          |                               |  BOARD B          |
+  |  ESP32-S3         |     ESP-NOW, 2.4 GHz          |  ESP32-S3         |
+  |  initiator        | <===========================> |  responder        |
+  |                   |   no router, no access point  |                   |
+  |  PSK, 32 B  ......|...... the same key ..........>|  PSK, 32 B        |
+  +-------------------+     flashed into both         +-------------------+
+        |                                                            |
+   reads the file,                                          opens the
+   seals it, fragments                                      container,
+   for the radio                                            SHA-256 check
+```
+
+The dotted line is not a message. The key is carried between the two boards by
+hand before either is flashed, which is the whole point of it: a key that
+travels over the link it protects protects nothing.
+
+What actually crosses the air, in order:
+
+```
+   A -> B    public key       800 B      4 fragments at a 250 B MTU
+   B -> A    KEM ciphertext   768 B      4 fragments
+   A -> B    container        N + 37 B   as many as the payload needs
+```
+
+At ESP-NOW v2's 1470-byte payload the first two each fit in a single packet and
+only the file is fragmented.
+
+### Stage 3, a group
+
+Several nodes, each able to talk to each of the others:
+
+```
+            A ------------------- B
+            |  \                /  |
+            |    \            /    |
+            |      \        /      |
+            |        \    /        |
+            |          \/          |
+            |          /\          |
+            |        /    \        |
+            |      /        \      |
+            |    /            \    |
+            |  /                \  |
+            D ------------------- C
+
+   every line is a separate handshake with its own pre-shared key
+```
+
+That picture is also the argument against building it with the identity scheme
+Lichen has today. Pre-shared keys are pairwise, so the count grows with the
+square of the group: 4 nodes need 6 keys, 8 nodes need 28, 20 nodes need 190.
+Every one has to be generated, carried by hand and flashed, and a single
+compromised node exposes every link it had. That does not scale, and the answer
+is ML-DSA (FIPS 204) signatures over a per-node identity key, where each node
+publishes one public key and proves itself to anyone.
+
+The second reason to wait is sharper. A group where every node reaches every
+other is a single hop, and ESP-NOW gives that directly through its peer list. A
+true mesh is multi hop:
+
+```
+   single hop, what ESP-NOW already does
+        A <--------> B            both in range, nobody in between
+
+   multi hop, what a mesh needs
+        A <--> B <--> C           B relays traffic between A and C
+                                  |
+                                  +-- and B can read all of it, unless
+                                      A and C share a key B does not have
+```
+
+In a two-node link a man in the middle has to insert himself. In a mesh, every
+relaying node is in the middle by design. Adding multi-hop routing before
+identity would take the one weakness this project has documented and promote it
+from an edge case to the architecture.
+
+So the order is deliberate: identity first, then two boards over the radio,
+then a single-hop group, and multi-hop last and only if range turns out to be a
+real constraint. Worth noting that there is no mesh layer in Rust at all today
+-- ESP-WIFI-MESH and ESP-MESH-LITE are C components of ESP-IDF with no binding
+in `esp-radio` -- so multi-hop means writing the routing ourselves.
+
 ## Testing and quality
 
 ```sh
