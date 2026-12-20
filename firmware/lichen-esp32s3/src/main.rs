@@ -1,8 +1,6 @@
 #![no_std]
 #![no_main]
 
-mod rng;
-
 use esp_backtrace as _;
 use esp_hal::{
     clock::CpuClock,
@@ -13,63 +11,77 @@ use esp_hal::{
 };
 use esp_println::println;
 use lichen_core::{
-    container_len, digest, digests_match, InitiatorSession, ResponderSession, KEM_CT_LEN,
-    KEM_EK_LEN,
+    container_len, digest, digests_match, InitiatorSession, ResponderSession, DIGEST_LEN,
+    KEM_CT_LEN, KEM_EK_LEN,
 };
 
-use crate::rng::HwRng;
+esp_bootloader_esp_idf::esp_app_desc!();
 
 const PAYLOAD: usize = 1024;
 const CONTAINER: usize = container_len(PAYLOAD);
 
-static mut TX: [u8; PAYLOAD] = [0; PAYLOAD];
-static mut SEALED: [u8; CONTAINER] = [0; CONTAINER];
-static mut RX: [u8; PAYLOAD] = [0; PAYLOAD];
+struct Buffers {
+    tx: [u8; PAYLOAD],
+    sealed: [u8; CONTAINER],
+    rx: [u8; PAYLOAD],
+}
 
 #[main]
 fn main() -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
-    // Must outlive every Trng handle. Dropping it disables the entropy source.
+    // Dropping this reverts the SAR ADC entropy source, so it has to outlive every Trng.
     let _entropy = TrngSource::new(peripherals.RNG, peripherals.ADC1);
 
-    let Ok(trng) = Trng::try_new() else {
+    let Ok(mut rng) = Trng::try_new() else {
         println!();
         println!("FATAL: hardware entropy source unavailable.");
-        println!("ML-KEM key generation from a pseudo-random seed is recoverable.");
-        println!("Refusing to run.");
+        println!("An ML-KEM key drawn from a pseudo-random seed is recoverable and looks");
+        println!("no different from a sound one, so this firmware will not start.");
         loop {}
     };
-    let mut rng = HwRng(trng);
 
     let mut tsens = TemperatureSensor::new(peripherals.TSENS, tsens::Config::default()).ok();
-    if tsens.is_none() {
-        println!("warning: temperature sensor unavailable, die_c will read nan");
-    }
+    let calibration = tsens
+        .as_mut()
+        .map(|s| s.get_temperature().to_celsius().is_some());
 
-    println!();
-    println!("Lichen, ESP32-S3, ML-KEM-512 + AES-256-GCM");
-    println!("payload {PAYLOAD} B, container {CONTAINER} B");
-    println!("cycle,keygen_us,encap_us,decap_us,seal_us,open_us,die_c,bytes,ok");
-
-    let tx = unsafe { &mut *core::ptr::addr_of_mut!(TX) };
-    for (i, b) in tx.iter_mut().enumerate() {
+    let mut buf = Buffers {
+        tx: [0; PAYLOAD],
+        sealed: [0; CONTAINER],
+        rx: [0; PAYLOAD],
+    };
+    for (i, b) in buf.tx.iter_mut().enumerate() {
         *b = (i % 251) as u8;
     }
-    let source = digest(tx);
+    let source = digest(&buf.tx);
+
+    println!();
+    println!("Lichen, ESP32-S3, ML-KEM-512 and AES-256-GCM");
+    println!("payload {PAYLOAD} B, container {CONTAINER} B");
+    println!("public key {KEM_EK_LEN} B, KEM ciphertext {KEM_CT_LEN} B");
+    match calibration {
+        Some(true) => println!("die temperature from factory calibration"),
+        Some(false) => println!("die temperature uncalibrated, absolute value approximate"),
+        None => println!("die temperature sensor unavailable, die_c reads nan"),
+    }
+    println!();
+    println!("cycle,keygen_us,encap_us,decap_us,seal_us,open_us,die_c,bytes,ok");
 
     let mut cycle: u32 = 0;
     loop {
         cycle += 1;
-        run(cycle, &mut rng, tsens.as_mut(), &source);
+        run(cycle, &mut rng, tsens.as_mut(), &source, &mut buf);
     }
 }
 
-fn run(cycle: u32, rng: &mut HwRng, tsens: Option<&mut TemperatureSensor<'_>>, source: &[u8; 32]) {
-    let tx = unsafe { &*core::ptr::addr_of!(TX) };
-    let sealed = unsafe { &mut *core::ptr::addr_of_mut!(SEALED) };
-    let rx = unsafe { &mut *core::ptr::addr_of_mut!(RX) };
-
+fn run(
+    cycle: u32,
+    rng: &mut Trng,
+    tsens: Option<&mut TemperatureSensor<'_>>,
+    source: &[u8; DIGEST_LEN],
+    buf: &mut Buffers,
+) {
     let t = Instant::now();
     let (mut initiator, ek) = InitiatorSession::start(rng);
     let keygen = t.elapsed().as_micros();
@@ -78,7 +90,7 @@ fn run(cycle: u32, rng: &mut HwRng, tsens: Option<&mut TemperatureSensor<'_>>, s
     let (responder, ct) = match ResponderSession::accept(rng, &ek) {
         Ok(v) => v,
         Err(e) => {
-            println!("cycle {cycle}: encapsulation refused the key: {e:?}");
+            println!("cycle {cycle} aborted, encapsulation rejected the key: {e}");
             return;
         }
     };
@@ -89,42 +101,39 @@ fn run(cycle: u32, rng: &mut HwRng, tsens: Option<&mut TemperatureSensor<'_>>, s
     let decap = t.elapsed().as_micros();
 
     let t = Instant::now();
-    let n = match initiator.seal_next(tx, sealed) {
+    let sealed = match initiator.seal_next(&buf.tx, &mut buf.sealed) {
         Ok(n) => n,
         Err(e) => {
-            println!("cycle {cycle}: seal failed: {e:?}");
+            println!("cycle {cycle} aborted, seal failed: {e}");
             return;
         }
     };
     let seal = t.elapsed().as_micros();
 
     let t = Instant::now();
-    let m = match responder.open_into(&sealed[..n], rx) {
-        Ok(m) => m,
+    let opened = match responder.open_into(&buf.sealed[..sealed], &mut buf.rx) {
+        Ok(n) => n,
         Err(e) => {
-            println!("cycle {cycle}: open failed: {e:?}");
+            println!("cycle {cycle} aborted, open failed: {e}");
             return;
         }
     };
     let open = t.elapsed().as_micros();
 
-    let ok = digests_match(source, &digest(&rx[..m]));
-    let die = tsens
-        .and_then(|s| s.get_temperature().to_celsius())
-        .unwrap_or(f32::NAN);
+    let ok = digests_match(source, &digest(&buf.rx[..opened]));
+    let die = match tsens {
+        Some(s) => {
+            let reading = s.get_temperature();
+            reading
+                .to_celsius()
+                .unwrap_or_else(|| reading.to_uncalibrated_celsius())
+        }
+        None => f32::NAN,
+    };
 
-    println!("{cycle},{keygen},{encap},{decap},{seal},{open},{die:.2},{n},{ok}");
-
-    if cycle == 1 {
-        println!();
-        println!("  public key   {KEM_EK_LEN} B");
-        println!("  ciphertext   {KEM_CT_LEN} B");
-        println!("  container    {n} B, overhead {} B", n - m);
-        println!("  recovered    {m} B, byte exact {ok}");
-        println!();
-    }
+    println!("{cycle},{keygen},{encap},{decap},{seal},{open},{die:.2},{sealed},{ok}");
 
     if !ok {
-        println!("cycle {cycle}: RECOVERED PAYLOAD DID NOT MATCH THE SOURCE");
+        println!("cycle {cycle}: recovered payload did not match the source");
     }
 }
