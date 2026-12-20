@@ -1,0 +1,55 @@
+name: firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - "crates/lichen-core/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - "crates/lichen-core/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  xtensa:
+    name: ESP32-S3
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware/lichen-esp32s3
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the Xtensa toolchain
+        uses: esp-rs/xtensa-toolchain@v1.5
+        with:
+          default: true
+          buildtargets: esp32s3
+          ldproxy: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: firmware/lichen-esp32s3
+
+      - run: cargo fmt --check
+
+      - run: cargo build --release
+
+      - name: Image size
+        run: |
+          elf=target/xtensa-esp32s3-none-elf/release/lichen-esp32s3
+          ls -l "$elf"
+          size "$elf" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lichen-esp32s3-elf
+          path: firmware/lichen-esp32s3/target/xtensa-esp32s3-none-elf/release/lichen-esp32s3
+          if-no-files-found: error
