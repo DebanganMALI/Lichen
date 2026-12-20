@@ -135,6 +135,10 @@ tools/                regenerates the NIST vectors from source.
 message flow, the container and nonce layouts, why ML-KEM-512 rather than 768,
 why decapsulation never reports failure, and where the size ceiling comes from.
 
+[docs/decisions.md](docs/decisions.md) records why each choice was made and
+what was tried first, including the bugs and the misdiagnoses. A project that
+only writes down what worked leaves the next person to rediscover the rest.
+
 ## Build from source
 
 You need Rust 1.87 or newer and nothing else. No C compiler, no system
@@ -212,6 +216,18 @@ At ESP-NOW v1's 250-byte MTU a file can be about 62 KB. That bound comes from
 the 256-fragment reassembly window, not from memory and not from the
 cryptography.
 
+And generate the identity key a pair of boards will share:
+
+```sh
+cargo run --release -p lichen-cli -- provision
+```
+
+ML-KEM establishes a secret with whoever is at the other end of the link; it
+cannot tell you who that is. A 32-byte pre-shared key supplies the missing
+half, mixed into key derivation as the HKDF salt, so an attacker who interposes
+himself derives a key neither party holds and nothing he relays will open. The
+command prints the key once and stores it nowhere.
+
 ## Run it on a board
 
 Stage 1 runs both protocol roles on a single chip, so one board and a USB-C
@@ -243,6 +259,20 @@ On Windows that last line is `. $env:USERPROFILE\export-esp.ps1` instead. Then:
 cd firmware/lichen-firmware
 cargo run --release
 ```
+
+That build draws its identity key at boot, which is correct for a loopback
+where both roles are one process and useless for two boards. A real pair needs
+the same key compiled into both:
+
+```sh
+export LICHEN_PSK=$(cargo run --release -q -p lichen-cli -- provision 2>/dev/null)
+cargo run --release --features provisioned
+```
+
+With `provisioned` set and `LICHEN_PSK` missing or malformed, the build stops.
+There is no default key in this repository and none in the images CI publishes,
+because a board that silently came up with a known key would look perfectly
+healthy.
 
 That targets the ESP32-S3. The same firmware builds for the S2, C3, C6 and H2
 by naming the chip and its target; the table in
