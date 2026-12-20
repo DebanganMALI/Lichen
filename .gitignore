@@ -7,3 +7,6 @@ Cargo.lock
 .idea/
 *.log
 /results/*.csv
+
+# full-resolution source art, kept locally, never committed
+.assets/
