@@ -90,6 +90,15 @@ fragmenter stays regardless: it is what lets the same protocol run over a
 narrower link, and a design that survives fragmentation loses nothing by
 discovering it does not always need it.
 
+A correction followed from that correction. The same note claimed v2 would
+raise the file ceiling to roughly 366 KB, which is what the 256-fragment window
+alone would allow. It ignored the 16-bit offset in the fragment header, which
+caps the last fragment's start at 65535 and so binds first at any MTU above
+about 256 bytes. The real v2 ceiling is 65_753 payload bytes. Worse, the
+fragmenter did not check this and truncated the offset silently, producing a
+corrupt message with no error on either side; an audit test reproduced it at a
+1470-byte MTU before the guard was added.
+
 ## Five chips, and the one that is missing
 
 The firmware builds for the ESP32-S2, S3, C3, C6 and H2. The original ESP32 is

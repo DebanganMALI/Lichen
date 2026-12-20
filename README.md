@@ -238,12 +238,17 @@ For MTU $M$ and an 8-byte fragment header, a message of $L$ bytes needs
 
 $$F(L, M) = \left\lceil \frac{L}{M - 8} \right\rceil$$
 
-With a 256-fragment reassembly window at $M = 250$:
+Two limits bound a message, and which one binds depends on the MTU. The
+reassembly window holds 256 fragments. The offset field is 16 bits, so the last
+fragment must start below $2^{16}$:
 
-$$L_{\max} = 242 \cdot 256 = 61\,952 \text{ bytes}, \qquad |P|_{\max} = 61\,952 - 37 = 61\,915 \text{ bytes}$$
+$$(F - 1)(M - 8) \le 65\,535$$
 
-The ceiling comes from the window, not from memory and not from the
-cryptography.
+At $M = 250$ the window binds first and $|P|_{\max} = 242 \cdot 256 - 37 = 61\,915$
+bytes. At $M = 1470$, ESP-NOW v2, the offset binds first at $F = 45$ and
+$|P|_{\max} = 65\,753$ bytes. Neither limit comes from memory or from the
+cryptography, and a message that would exceed either is refused rather than
+truncated.
 
 ### Timing analysis
 

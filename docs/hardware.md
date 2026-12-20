@@ -77,7 +77,15 @@ raises the payload to 1470 bytes, and the Rust radio crate does expose it:
 `esp-radio` 1.0.0-rc.0, formerly `esp-wifi`, defines both
 `ESP_NOW_MAX_DATA_LEN_V1` at 250 and `ESP_NOW_MAX_DATA_LEN_V2` at 1470. At v2
 the 800-byte public key and the 768-byte ciphertext each travel in a single
-packet, and the file ceiling rises from about 62 KB to roughly 366 KB.
+packet, which takes fragmentation off the handshake's critical path.
+
+It does not raise the file ceiling nearly as much as the MTU alone suggests.
+The fragment header carries a 16-bit offset, so the last fragment of a message
+must begin below 65536. At a 250-byte MTU the 256-fragment window binds first
+and the limit is 61_915 payload bytes; at 1470 the offset binds first and the
+limit is 65_753. Lifting that means widening the offset to 32 bits, which costs
+two bytes on every fragment and a format version bump, and is worth doing only
+if the project ever needs to move files of that size.
 
 Stage 2 should therefore use v2 and keep the fragmenter, which still earns its
 place: it is what lets the same protocol run over a narrower link, and a design
