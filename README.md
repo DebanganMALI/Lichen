@@ -131,6 +131,10 @@ crates/lichen-ct      std. Timing leakage tests, dudect method.
 tools/                regenerates the NIST vectors from source.
 ```
 
+[docs/architecture.md](docs/architecture.md) covers the protocol in detail: the
+message flow, the container and nonce layouts, why ML-KEM-512 rather than 768,
+why decapsulation never reports failure, and where the size ceiling comes from.
+
 ## Build from source
 
 You need Rust 1.87 or newer and nothing else. No C compiler, no system
