@@ -133,32 +133,130 @@ tools/                regenerates the NIST vectors from source.
 
 ## Build from source
 
+You need Rust 1.87 or newer and nothing else. No C compiler, no system
+libraries, no vendor SDK.
+
 ```sh
 git clone https://github.com/DebanganMALI/Lichen
 cd Lichen
 cargo build --release
 ```
 
-Rust 1.87 or newer. No system dependencies.
+That builds the three host crates. The firmware is deliberately outside the
+workspace, because it needs Espressif's own Rust toolchain, so this command
+never tries to build it and `cargo test` at the root never waits on it. Running
+on hardware is a separate step, described below.
 
-## Usage
+## Try it on your computer
+
+Nothing here needs a board. The same `lichen-core` the firmware runs is driven
+by a host harness, so you can watch the whole protocol before you buy anything.
+
+Run one complete session, from key generation to a recovered file:
 
 ```sh
-# a full session in-process, with timings
 cargo run --release -p lichen-cli -- demo --size 4096
+```
 
-# where each kind of tampering is caught
+```
+Lichen session, 4096 byte payload
+
+  phase                       bytes      time
+  ML-KEM-512 keygen            800   164.50µs
+  ML-KEM-512 encapsulate       768    22.83µs
+  ML-KEM-512 decapsulate         -    26.19µs
+  AES-256-GCM seal            4133    61.89µs
+  AES-256-GCM open            4096     4.16µs
+
+  handshake total                -   213.52µs
+  container overhead            37
+
+  SHA-256 source     d67c656e01756650d77717b0839985a056ec28ffe174601d690fc407a2ceffca
+  SHA-256 recovered  d67c656e01756650d77717b0839985a056ec28ffe174601d690fc407a2ceffca
+  byte exact         true
+```
+
+The two digests are the point. They are taken before sealing and after opening,
+and the run fails loudly if they differ. The numbers above come from an x86-64
+host; a microcontroller is slower by roughly three orders of magnitude, which
+is still a few hundred milliseconds for the whole exchange.
+
+Then watch it reject tampering:
+
+```sh
 cargo run --release -p lichen-cli -- fault
+```
 
-# fragment counts and the size ceiling at a given MTU
+This flips one bit at a time through each region of the container and prints
+where the damage is caught. The interesting case is a corrupted ML-KEM
+ciphertext: decapsulation does not fail, because FIPS 203 requires implicit
+rejection, so the responder derives a different shared secret and the failure
+surfaces as `AuthenticationFailed` when the container is opened. A scheme that
+returned an error at decapsulation instead would hand an attacker an oracle.
+
+And find the real size ceiling for a given radio:
+
+```sh
 cargo run --release -p lichen-cli -- fragment --mtu 250
 ```
 
-`demo` reports each phase and ends with the two SHA-256 digests, which must
-match. `fault` flips one bit at a time through the container and prints where
-each is detected. `fragment` reports the real limit on file size, which at
-ESP-NOW v1's 250-byte MTU is about 62 KB, set by the 256-fragment reassembly
-bound rather than by memory or by the cryptography.
+At ESP-NOW v1's 250-byte MTU a file can be about 62 KB. That bound comes from
+the 256-fragment reassembly window, not from memory and not from the
+cryptography.
+
+## Run it on an ESP32-S3
+
+Stage 1 runs both protocol roles on a single chip, so one board and a USB-C
+cable are all the hardware you need. It generates a key pair, performs the
+exchange with itself, seals a 1 KB payload, opens it again, and prints one CSV
+row per cycle with the timings and the die temperature.
+
+The quickest route needs no toolchain at all. Every push builds the firmware on
+CI and attaches the image to the run, so open the latest run of the `firmware`
+workflow under Actions, download the `lichen-esp32s3-elf` artifact, and flash
+it:
+
+```sh
+cargo install espflash
+espflash flash --monitor lichen-esp32s3
+```
+
+To build it yourself, install Espressif's Xtensa toolchain, which is a separate
+Rust fork from the one upstream ships:
+
+```sh
+cargo install espup espflash
+espup install
+. $HOME/export-esp.sh
+```
+
+On Windows that last line is `. $env:USERPROFILE\export-esp.ps1` instead. Then:
+
+```sh
+cd firmware/lichen-esp32s3
+cargo run --release
+```
+
+`cargo run` flashes the board and opens the serial monitor, because the runner
+is configured in `.cargo/config.toml`. The output starts with a header stating
+the payload and container sizes and whether the temperature sensor has factory
+calibration, then streams rows:
+
+```
+cycle,keygen_us,encap_us,decap_us,seal_us,open_us,die_c,bytes,ok
+1,51231,7894,9122,2104,1876,42.19,1061,true
+2,50987,7881,9106,2098,1871,43.02,1061,true
+```
+
+Those numbers are illustrative, not measured; the point of the format is that
+you can capture the monitor to a file, drop it into a spreadsheet and plot
+timing and temperature against cycle count directly.
+
+If the board has no working entropy source the firmware refuses to start and
+says so rather than running. That is deliberate. The ESP32 hardware generator
+is only pseudo-random unless the RF subsystem or the ADC is feeding it noise,
+and an ML-KEM key drawn from a weak seed is recoverable while looking perfectly
+ordinary. There is no safe way to continue, so it stops.
 
 ## Testing and quality
 
