@@ -4,10 +4,11 @@
 
 <p align="center">
   <a href="https://github.com/DebanganMALI/Lichen/actions/workflows/ci.yml"><img src="https://github.com/DebanganMALI/Lichen/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Rust-1.87%2B-c3d54a" alt="Rust 1.87+">
-  <img src="https://img.shields.io/badge/target-ESP32--S3-6f746b" alt="ESP32-S3">
-  <img src="https://img.shields.io/badge/no__std-yes-6f746b" alt="no_std">
-  <img src="https://img.shields.io/badge/licence-MIT-6f746b" alt="MIT">
+  <img src="https://img.shields.io/badge/Rust-1.87%2B-c3d54a?labelColor=2b2e26" alt="Rust 1.87+">
+  <img src="https://img.shields.io/badge/target-ESP32--S3-1d7a6c?labelColor=2b2e26" alt="ESP32-S3">
+  <img src="https://img.shields.io/badge/no__std-yes-e4902b?labelColor=2b2e26" alt="no_std">
+  <img src="https://img.shields.io/badge/ML--KEM-512-b1402f?labelColor=2b2e26" alt="ML-KEM-512">
+  <img src="https://img.shields.io/badge/licence-MIT-7a9e3f?labelColor=2b2e26" alt="MIT">
 </p>
 
 # Lichen
