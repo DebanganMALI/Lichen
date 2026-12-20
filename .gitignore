@@ -6,7 +6,9 @@ Cargo.lock
 .vscode/
 .idea/
 *.log
+# raw captures stay local; a run worth publishing goes in results/published/
 /results/*.csv
+!/results/published/
 
 # full-resolution source art, kept locally, never committed
 .assets/
