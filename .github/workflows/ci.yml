@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: format, lint, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --all-targets
+
+      - name: Doc tests
+        run: cargo test --workspace --doc
+
+  no-std:
+    name: bare-metal build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabihf
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Proves lichen-core links without std. The ESP32-S3 is Xtensa and needs
+      # Espressif's toolchain, but any bare-metal target catches an accidental
+      # dependency on std just as well.
+      - name: Build for thumbv7em-none-eabihf
+        run: cargo build -p lichen-core --target thumbv7em-none-eabihf --release
+
+  vectors:
+    name: NIST vectors unmodified
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Regenerate from NIST and compare
+        run: |
+          before=$(sha256sum crates/lichen-core/tests/vectors/ml_kem_512_acvp.json | cut -d' ' -f1)
+          python3 tools/fetch_acvp_vectors.py
+          after=$(sha256sum crates/lichen-core/tests/vectors/ml_kem_512_acvp.json | cut -d' ' -f1)
+          echo "committed: $before"
+          echo "upstream:  $after"
+          test "$before" = "$after"
