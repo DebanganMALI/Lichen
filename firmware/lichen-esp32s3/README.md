@@ -61,3 +61,16 @@ writes the application descriptor the ESP-IDF second-stage bootloader reads.
 The three buffers live on the main stack, not in statics. On the S3 the main
 stack is the remaining DRAM, which is far larger than the 3 KB these need plus
 the roughly 4 KB ML-KEM keygen wants.
+
+## Simulate it
+
+`wokwi.toml` and `diagram.json` describe an ESP32-S3-DevKitC-1 with its UART
+wired to the serial monitor, which is enough to run this firmware without a
+board. Install the Wokwi extension for VS Code, open this directory as the
+workspace, build with `cargo build --release`, then start the simulator.
+
+The simulator has no USB host attached, so `esp-println` falls back to UART0
+and the monitor sees the same output a real board sends over USB. Simulated
+silicon has no temperature sensor and no analogue noise, so `die_c` and the
+timings are not measurements; the simulator is for proving the code runs and
+the payload survives, and the board is for the numbers.

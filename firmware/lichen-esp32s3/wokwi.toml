@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = "target/xtensa-esp32s3-none-elf/release/lichen-esp32s3"
+elf = "target/xtensa-esp32s3-none-elf/release/lichen-esp32s3"
